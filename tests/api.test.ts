@@ -4,6 +4,7 @@ import { makeTestDb } from '../netlify/lib/testDb';
 import { handleSales } from '../netlify/lib/salesRoutes';
 import { handleAdherents } from '../netlify/lib/adherentsRoutes';
 import { handleAchats } from '../netlify/lib/achatsRoutes';
+import { handleChat } from '../netlify/lib/chatRoutes';
 import type { Db } from '../netlify/lib/db';
 
 // Real Postgres (pglite), the same handlers the Netlify Function runs — no mocks of SQL.
@@ -79,4 +80,23 @@ test('stock acheté = somme des mouvements ; supprimer un mouvement le retire du
   const last = log.find((e: any) => e.qty === 50);
   const del = await call(handleAchats(req('POST', { rowIndex: last._row, produit: 'CBX RED' }), db, 'delete'));
   assert.equal(del.json.achats, 100);
+});
+
+test('assistant IA en panne (modèle retiré, délai dépassé…) : message clair, 502, rien d\'écrit', async () => {
+  const before = (await call(handleSales(req('GET'), db, 'data'))).json.data;
+  const count = (d: Record<string, unknown[]>) => Object.values(d).flat().length;
+  const askClaude = async () => { throw new Error('404 model: claude-sonnet-4-5 was not found'); };
+  const { status, json } = await call(handleChat(req('POST', { message: '2 GM pour Lucas MARTIN' }), db, { askClaude, square: null }));
+  assert.equal(status, 502);
+  assert.equal(json.success, false);
+  assert.match(json.error, /assistant IA ne répond pas/);
+  const after = (await call(handleSales(req('GET'), db, 'data'))).json.data;
+  assert.equal(count(after), count(before));
+});
+
+test('réponse normale de l\'assistant : la vente est enregistrée', async () => {
+  const askClaude = async () => '[{"produit":"Victor GM","acheteur":"Lucas MARTIN","quantite":1,"paye":"Non"}]';
+  const { status, json } = await call(handleChat(req('POST', { message: '1 GM pour Lucas MARTIN' }), db, { askClaude, square: null }));
+  assert.equal(status, 200);
+  assert.equal(json.action, 'vente');
 });

@@ -36,7 +36,14 @@ export async function handleChat(req: Request, db: Db, deps: ChatDeps): Promise<
   if (auth) return auth;
 
   const today = new Date().toLocaleDateString('fr-FR');
-  const raw = await deps.askClaude(body.message, today);
+  let raw: string;
+  try {
+    raw = await deps.askClaude(body.message, today);
+  } catch (e) {
+    // Provider down, model retired, timeout… — not the user's network. Say so plainly; nothing was written.
+    console.error('[/api/chat] assistant IA:', e instanceof Error ? e.message : e);
+    return fail('L’assistant IA ne répond pas pour le moment — rien n’a été enregistré. Réessaie, ou saisis la vente avec « + VENTE ».', 502);
+  }
 
   let parsed: unknown;
   try {

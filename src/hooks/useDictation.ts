@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVoiceInput } from '@/hooks/useVoiceInput';
 import { useAIChat, useStockUpdate, useAchats, useAllSalesData, useReferences, useAddReference } from '@/hooks/useSales';
@@ -271,7 +272,16 @@ export function useDictation({ onSuccess, onError, onDone, keepHistory, onSlow }
       'Enregistré !'
     );
 
-  const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur réseau');
+  /** The server's own explanation when there is one; "Erreur réseau" only when nothing came back at all. */
+  const errMsg = (e: unknown): string => {
+    if (axios.isAxiosError(e)) {
+      const serverMsg = (e.response?.data as { error?: unknown } | undefined)?.error;
+      if (typeof serverMsg === 'string' && serverMsg) return serverMsg;
+      if (!e.response) return 'Erreur réseau — vérifie la connexion et réessaie';
+      return `Le serveur a répondu une erreur (${e.response.status}) — réessaie`;
+    }
+    return e instanceof Error ? e.message : 'Erreur inattendue';
+  };
 
   /** Sends a message to the backend chatbot with the catalogue + adhérents directory attached. */
   const chat = (message: string, fu?: { user: string; ai: string } | null) =>
@@ -538,8 +548,8 @@ export function useDictation({ onSuccess, onError, onDone, keepHistory, onSlow }
       } else {
         fail("Le chatbot n'a pas compris. Reformule ?");
       }
-    } catch {
-      fail('Erreur réseau — réessaie');
+    } catch (e) {
+      fail(errMsg(e));
     }
   };
 
